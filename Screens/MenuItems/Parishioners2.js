@@ -12,759 +12,445 @@ import {
   Alert,
   ActivityIndicator,
   Modal,
+  Platform,
+  ScrollView,
+  KeyboardAvoidingView,
+  FlatList,
 } from "react-native";
 import axios from "axios";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { format } from "date-fns";
-import { Picker } from "@react-native-picker/picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+// Loading Animation
 function LoadingAnimation() {
   return (
     <View style={styles.indicatorWrapper}>
-      <ActivityIndicator size="large" style={styles.indicator} />
+      <ActivityIndicator size="large" color="#f7ba1e" />
+      <Text style={{ marginTop: 10, color: "#192126", fontSize: 16 }}>
+        Loading...
+      </Text>
     </View>
   );
 }
 
+// Modern Dropdown Component (Better UX than old modal picker)
+const ModernDropdown = ({ label, value, items, onSelect, placeholder }) => {
+  const [modalVisible, setModalVisible] = useState(false);
+
+  const selectedItem = items.find(item => item.value === value) || { label: placeholder };
+
+  return (
+    <View style={styles.dropdownContainer}>
+      <Text style={styles.dropdownLabel}>{label}</Text>
+      <TouchableOpacity
+        style={styles.dropdownButton}
+        onPress={() => setModalVisible(true)}
+      >
+        <Text style={[styles.dropdownText, value === placeholder && styles.placeholderText]}>
+          {selectedItem.label}
+        </Text>
+        <Image
+          source={{ uri: "https://cdn-icons-png.flaticon.com/128/2985/2985149.png" }}
+          style={styles.dropdownArrow}
+        />
+      </TouchableOpacity>
+
+      <Modal visible={modalVisible} transparent animationType="fade">
+        <TouchableWithoutFeedback onPress={() => setModalVisible(false)}>
+          <View style={styles.modalOverlay} />
+        </TouchableWithoutFeedback>
+
+        <View style={styles.modalContent}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Select {label}</Text>
+            <Pressable onPress={() => setModalVisible(false)}>
+              <Text style={styles.closeButton}>✕</Text>
+            </Pressable>
+          </View>
+
+          <FlatList
+            data={items}
+            keyExtractor={(item) => item.value}
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                style={[
+                  styles.dropdownItem,
+                  item.value === value && styles.selectedItem
+                ]}
+                onPress={() => {
+                  onSelect(item.value);
+                  setModalVisible(false);
+                }}
+              >
+                <Text style={[
+                  styles.dropdownItemText,
+                  item.value === value && styles.selectedItemText
+                ]}>
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            )}
+          />
+        </View>
+      </Modal>
+    </View>
+  );
+};
+
 export default function Parishioners2({ navigation }) {
-  const [dataList, setDataList] = useState([]);
-
-  const handleBackgroundPress = () => {
-    Keyboard.dismiss();
-  };
-
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
   const [date, setDate] = useState(new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
-  const [selectedDateText, setSelectedDateText] = useState("");
-  const [showInitialImage, setShowInitialImage] = useState(true);
-  const [isDialogVisible, setDialogVisible] = useState(false);
-
-  const [showAttachmentPopup, setShowAttachmentPopup] = useState(false);
-  const [showAttachmentPopup2, setShowAttachmentPopup2] = useState(false);
-
+  const [selectedDateText, setSelectedDateText] = useState("Date of Birth");
   const [loading, setLoading] = useState(false);
 
-  const showDatepicker = () => {
-    setShowDatePicker(true);
-    setShowInitialImage(false); // Hide the initial image when date picker is shown
-  };
-
-  const onChange = (event, selectedDate) => {
-    const currentDate = selectedDate || date;
-    setShowDatePicker(Platform.OS === "ios"); // Hide date picker on iOS
-    setDate(currentDate);
-    setSelectedDateText(format(currentDate, "yyyy-MM-dd")); // Format the date as per your requirements
-    setShowDatePicker(false);
-    setShowInitialImage(true);
-  };
-
-  useEffect(() => {
-    if (selectedValue === "Family Status") {
-      setSelectedValue("Family Status");
-    }
-
-    if (religion === "Select your Practicing Religion") {
-      setReligion("Select your Practicing Religion");
-    }
-  }, []);
-
-  const showDialog = () => {
-    setDialogVisible(true);
-  };
-
-  const hideDialog = () => {
-    setDialogVisible(false);
-  };
-
-  const handleAttachmentPress = () => {
-    setShowAttachmentPopup(true);
-  };
-
-  const handleAttachmentPress2 = () => {
-    setShowAttachmentPopup2(true);
-  };
-
-  const done = async () => {
-    setShowAttachmentPopup(false);
-  };
-
-  const done2 = async () => {
-    setShowAttachmentPopup2(false);
-  };
-
-  const [selectedValue, setSelectedValue] = useState("Family Status");
-
+  // Dropdown States
+  const [familyStatus, setFamilyStatus] = useState("Family Status");
   const [religion, setReligion] = useState("Select your Practicing Religion");
 
-  const stu = async () => {
-    if (selectedValue === "Family Status") {
-      alert("Please Select Family Status");
-    } else if (religion === "Select your Practicing Religion") {
-      alert("Please Select Practicing Religion");
-    } else if (mobile === "") {
-      alert("Please Enter Mobile No");
-    } else if (mobile.length < 10) {
-      alert("Invalid mobile No");
-    } else if (email === "") {
-      alert("Please Enter Email");
-    } else if (selectedDateText === "") {
-      alert("Please Select Date of Birth");
-    } else {
-      const savedUser = await AsyncStorage.getItem("details");
-      const data = JSON.parse(savedUser);
+  useEffect(() => {
+    // Optional: Set default DOB if needed
+  }, []);
 
-      const d = await AsyncStorage.getItem("familybookno");
-      const numberfamily = JSON.parse(d);
+  const onDateChange = (event, selectedDate) => {
+    const currentDate = selectedDate || date;
+    setDate(currentDate);
 
-      if (data.enterbookno === "") {
-        const all_user_detail = {
-          firstname: data.firstName,
-          familyname: data.familyName,
-          nic: data.nic,
-          gender: data.selectGender,
-          DateofM: data.DOM,
-          relationco: selectedValue,
-          dob: selectedDateText,
-          religion: religion,
-          mobile: mobile,
-          email: email,
-          occupation: "",
-          companyname: "",
-          schoolname: "",
-          grade: "",
-          numberfamily: numberfamily,
-        };
-
-        AsyncStorage.setItem("allDetails", JSON.stringify(all_user_detail));
-
-        setMobile("");
-        setEmail("");
-        setSelectedValue("Family Status");
-        setReligion("Select your Practicing Religion");
-        setSelectedDateText("");
-        setShowDatePicker(false);
-
-        navigation.navigate("StudentPage");
-      } else {
-        const all_user_detail = {
-          firstname: data.firstName,
-          familyname: data.familyName,
-          nic: data.nic,
-          gender: data.selectGender,
-          DateofM: data.DOM,
-          relationco: selectedValue,
-          dob: selectedDateText,
-          religion: religion,
-          mobile: mobile,
-          email: email,
-          occupation: "",
-          companyname: "",
-          schoolname: "",
-          grade: "",
-          numberfamily: data.enterbookno,
-        };
-
-        AsyncStorage.setItem("allDetails", JSON.stringify(all_user_detail));
-
-        setMobile("");
-        setEmail("");
-        setSelectedValue("Family Status");
-        setReligion("Select your Practicing Religion");
-        setSelectedDateText("");
-        setShowDatePicker(false);
-
-        navigation.navigate("StudentPage");
+    if (Platform.OS === "android") {
+      setShowDatePicker(false);
+      if (event.type === "set") {
+        setSelectedDateText(format(currentDate, "yyyy-MM-dd"));
       }
+    } else {
+      setSelectedDateText(format(currentDate, "yyyy-MM-dd"));
     }
   };
 
-  const occ = async () => {
-    if (selectedValue === "Family Status") {
-      alert("Please Select Family Status");
-    } else if (religion === "Select your Practicing Religion") {
-      alert("Please select Practicing Religion");
-    } else if (mobile === "") {
-      alert("Please Enter Mobile No");
-    } else if (mobile.length < 10) {
-      alert("Invalid mobile No");
-    } else if (email === "") {
-      alert("Please Enter Email");
-    } else if (selectedDateText === "") {
-      alert("Please Select Date of Birth");
-    } else {
-      const savedUser = await AsyncStorage.getItem("details");
-      const data = JSON.parse(savedUser);
+  const hideDatePicker = () => setShowDatePicker(false);
 
-      const d = await AsyncStorage.getItem("familybookno");
-      const numberfamily = JSON.parse(d);
-
-      if (data.enterbookno === "") {
-        const all_user_detail = {
-          firstname: data.firstName,
-          familyname: data.familyName,
-          nic: data.nic,
-          gender: data.selectGender,
-          DateofM: data.DOM,
-          relationco: selectedValue,
-          dob: selectedDateText,
-          religion: religion,
-          mobile: mobile,
-          email: email,
-          occupation: "",
-          companyname: "",
-          schoolname: "",
-          grade: "",
-          numberfamily: numberfamily,
-        };
-
-        AsyncStorage.setItem("allDetails", JSON.stringify(all_user_detail));
-
-        setMobile("");
-        setEmail("");
-        setSelectedValue("Family Status");
-        setReligion("Select your Practicing Religion");
-        setSelectedDateText("");
-        setShowDatePicker(false);
-
-        navigation.navigate("Occ");
-      } else {
-        const all_user_detail = {
-          firstname: data.firstName,
-          familyname: data.familyName,
-          nic: data.nic,
-          gender: data.selectGender,
-          DateofM: data.DOM,
-          relationco: selectedValue,
-          dob: selectedDateText,
-          religion: religion,
-          mobile: mobile,
-          email: email,
-          occupation: "",
-          companyname: "",
-          schoolname: "",
-          grade: "",
-          numberfamily: data.enterbookno,
-        };
-
-        AsyncStorage.setItem("allDetails", JSON.stringify(all_user_detail));
-
-        setMobile("");
-        setEmail("");
-        setSelectedValue("Family Status");
-        setReligion("Select your Practicing Religion");
-        setSelectedDateText("");
-        setShowDatePicker(false);
-
-        navigation.navigate("Occ");
-      }
-    }
-  };
-
-  const none = async () => {
-    if (selectedValue === "Family Status") {
-      alert("Please Select Family Status");
-    } else if (religion === "Select your Practicing Religion") {
-      alert("Please select Practicing Religion");
-    } else if (mobile === "") {
-      alert("Please Enter Mobile No");
-    } else if (mobile.length < 10) {
-      alert("Invalid mobile No");
-    } else if (email === "") {
-      alert("Please Enter Email");
-    } else if (selectedDateText === "") {
-      alert("Please Select Date of Birth");
-    } else {
-      setLoading(true);
-      const savedUser = await AsyncStorage.getItem("details");
-      const data = JSON.parse(savedUser);
-
-      const d = await AsyncStorage.getItem("familybookno");
-      const numberfamily = JSON.parse(d);
-
-      if (data.enterbookno === "") {
-        const newData = {
-          firstname: data.firstName,
-          familyname: data.familyName,
-          nic: data.nic,
-          gender: data.selectGender,
-          DateofM: data.DOM,
-          relationco: selectedValue,
-          dob: selectedDateText,
-          religion: religion,
-          mobile: mobile,
-          email: email,
-          occupation: "",
-          companyname: "",
-          schoolname: "",
-          grade: "",
-          numberfamily: numberfamily,
-        };
-
-        setDataList((prevDataList) => [...prevDataList, newData]);
-        try {
-          await AsyncStorage.setItem(
-            "dataList",
-            JSON.stringify([...dataList, newData])
-          );
-          const savedUser = await AsyncStorage.getItem("dataList");
-          const d = JSON.parse(savedUser);
-          const jsonData = {
-            main: d,
-          };
-
-          const apiUrl =
-            "https://stjosephnugegoda.com/AdminNew/parishioners.php";
-          axios
-            .post(apiUrl, jsonData)
-            .then(async (response) => {
-              setLoading(false);
-              Alert.alert("Success", "The data has been successfully saved.", [
-                {
-                  text: "OK",
-                  onPress: async () => {
-                    AsyncStorage.setItem("updatestatus", JSON.stringify("1"));
-                    navigation.replace("MainScreen");
-                  },
-                },
-              ]);
-            })
-            .catch((error) => {
-              console.error("Error sending POST request:", error);
-            });
-        } catch (error) {
-          console.error("Error saving data:", error);
-        }
-      } else {
-        const newData = {
-          firstname: data.firstName,
-          familyname: data.familyName,
-          nic: data.nic,
-          gender: data.selectGender,
-          DateofM: data.DOM,
-          relationco: selectedValue,
-          dob: selectedDateText,
-          religion: religion,
-          mobile: mobile,
-          email: email,
-          occupation: "",
-          companyname: "",
-          schoolname: "",
-          grade: "",
-          numberfamily: data.enterbookno,
-        };
-
-        setDataList((prevDataList) => [...prevDataList, newData]);
-        try {
-          await AsyncStorage.setItem(
-            "dataList",
-            JSON.stringify([...dataList, newData])
-          );
-          const savedUser = await AsyncStorage.getItem("dataList");
-          const d = JSON.parse(savedUser);
-          const jsonData = {
-            main: d,
-          };
-
-          const apiUrl =
-            "https://stjosephnugegoda.com/AdminNew/parishioners.php";
-          axios
-            .post(apiUrl, jsonData)
-            .then(async (response) => {
-              setLoading(false);
-              Alert.alert("Success", "The data has been successfully saved.", [
-                {
-                  text: "OK",
-                  onPress: async () => {
-                    AsyncStorage.setItem("updatestatus", JSON.stringify("1"));
-                    navigation.replace("MainScreen");
-                  },
-                },
-              ]);
-            })
-            .catch((error) => {
-              console.error("Error sending POST request:", error);
-            });
-        } catch (error) {
-          console.error("Error saving data:", error);
-        }
-      }
-    }
-  };
-
-  const dataItem = [
-    {
-      label: "Select your Practicing Religion",
-      value: "Select your Practicing Religion",
-    },
-    { label: "Roman Catholic", value: "Roman Catholic" },
-    { label: "Christians", value: "Christians" },
-    { label: "Buddhism", value: "Buddhism" },
-    { label: "Hindu", value: "Hindu" },
-    { label: "Muslims", value: "Muslims" },
-    { label: "Others", value: "Others" },
-  ];
-
-  const items = [
-    {
-      label: "Family Status",
-      value: "Family Status",
-    },
+  const familyStatusItems = [
     { label: "Father", value: "Father" },
     { label: "Mother", value: "Mother" },
     { label: "Brother", value: "Brother" },
     { label: "Sister", value: "Sister" },
+    { label: "Son", value: "Son" },
+    { label: "Daughter", value: "Daughter" },
     { label: "Others", value: "Others" },
   ];
 
+  const religionItems = [
+    { label: "Roman Catholic", value: "Roman Catholic" },
+    { label: "Christian (Non-Catholic)", value: "Christians" },
+    { label: "Buddhism", value: "Buddhism" },
+    { label: "Hinduism", value: "Hindu" },
+    { label: "Islam", value: "Muslims" },
+    { label: "Others", value: "Others" },
+  ];
+
+  const validateAndNavigate = async (nextScreen) => {
+    if (familyStatus === "Family Status") return Alert.alert("Error", "Please select Family Status");
+    if (religion === "Select your Practicing Religion") return Alert.alert("Error", "Please select Religion");
+    if (!mobile) return Alert.alert("Error", "Please enter Mobile No");
+    if (mobile.length !== 10) return Alert.alert("Error", "Mobile must be 10 digits");
+    if (!email) return Alert.alert("Error", "Please enter Email");
+    if (!email.includes("@") || !email.includes(".")) return Alert.alert("Error", "Please enter a valid Email");
+    if (selectedDateText === "Date of Birth") return Alert.alert("Error", "Please select Date of Birth");
+
+    try {
+      const savedUser = await AsyncStorage.getItem("details");
+      const data = savedUser ? JSON.parse(savedUser) : {};
+      let numberfamily = data.enterbookno || (await AsyncStorage.getItem("familybookno"));
+      if (numberfamily && typeof numberfamily === "string") numberfamily = JSON.parse(numberfamily);
+
+      const all_user_detail = {
+        firstname: data.firstName || "",
+        familyname: data.familyName || "",
+        nic: data.nic || "",
+        gender: data.selectGender || "",
+        DateofM: data.DOM || "",
+        relationco: familyStatus,
+        dob: selectedDateText,
+        religion: religion,
+        mobile: mobile,
+        email: email,
+        occupation: "",
+        companyname: "",
+        schoolname: "",
+        grade: "",
+        numberfamily: numberfamily,
+      };
+
+      await AsyncStorage.setItem("allDetails", JSON.stringify(all_user_detail));
+      navigation.navigate(nextScreen);
+    } catch (error) {
+      Alert.alert("Error", "Failed to save data");
+    }
+  };
+
+  const none = async () => {
+    if (familyStatus === "Family Status") return Alert.alert("Error", "Please select Family Status");
+    if (religion === "Select your Practicing Religion") return Alert.alert("Error", "Please select Religion");
+    if (!mobile || mobile.length !== 10) return Alert.alert("Error", "Valid Mobile No required");
+    if (!email || !email.includes("@")) return Alert.alert("Error", "Valid Email required");
+    if (selectedDateText === "Date of Birth") return Alert.alert("Error", "Please select Date of Birth");
+
+    setLoading(true);
+    try {
+      const savedUser = await AsyncStorage.getItem("details");
+      const data = savedUser ? JSON.parse(savedUser) : {};
+      let numberfamily = data.enterbookno || (await AsyncStorage.getItem("familybookno"));
+      if (numberfamily && typeof numberfamily === "string") numberfamily = JSON.parse(numberfamily);
+
+      const newData = {
+        firstname: data.firstName || "",
+        familyname: data.familyName || "",
+        nic: data.nic || "",
+        gender: data.selectGender || "",
+        DateofM: data.DOM || "",
+        relationco: familyStatus,
+        dob: selectedDateText,
+        religion: religion,
+        mobile: mobile,
+        email: email,
+        occupation: "",
+        companyname: "",
+        schoolname: "",
+        grade: "",
+        numberfamily: numberfamily,
+      };
+
+      const existing = await AsyncStorage.getItem("dataList");
+      const list = existing ? JSON.parse(existing) : [];
+      const updatedList = [...list, newData];
+
+      await AsyncStorage.setItem("dataList", JSON.stringify(updatedList));
+      await axios.post("https://stjosephnugegoda.com/AdminNew/parishioners.php", {
+        main: updatedList,
+      });
+      await AsyncStorage.setItem("updatestatus", "1");
+
+      Alert.alert("Success", "Parishioner added successfully!", [
+        { text: "OK", onPress: () => navigation.replace("MainScreen") },
+      ]);
+    } catch (error) {
+      console.error(error);
+      Alert.alert("Error", "Failed to save. Check internet connection.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <TouchableWithoutFeedback onPress={handleBackgroundPress}>
-      {loading ? (
-        <LoadingAnimation />
-      ) : (
-        <View style={{ justifyContent: "center", alignItems: "center" }}>
-          <TouchableOpacity
-            onPress={handleAttachmentPress}
-            style={styles.input3}
-          >
-            <Text
-              style={{
-                justifyContent: "center",
-                alignItems: "center",
-                color: "#192126",
-                fontSize: 18,
-              }}
-            >
-              {selectedValue}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={handleAttachmentPress2}
-            style={styles.input3}
-          >
-            <Text
-              style={{
-                justifyContent: "center",
-                alignItems: "center",
-                color: "#192126",
-                fontSize: 18,
-              }}
-            >
-              {religion}
-            </Text>
-          </TouchableOpacity>
-          <TextInput
-            style={styles.input3}
-            color="#192126"
-            inputMode="numeric"
-            maxLength={10}
-            value={mobile}
-            placeholder="Enter your Mobile No"
-            placeholderTextColor={"#192126"}
-            onChangeText={(mobile) => setMobile(mobile)}
-          />
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+        {loading ? (
+          <LoadingAnimation />
+        ) : (
+          <ScrollView contentContainerStyle={styles.scrollContent}>
+            <Text style={styles.headerText}>Personal Details</Text>
 
-          <TextInput
-            style={styles.input4}
-            color="#192126"
-            value={email}
-            placeholder="Enter your Email"
-            placeholderTextColor={"#192126"}
-            onChangeText={(email) => setEmail(email)}
-          />
+            {/* Family Status Dropdown */}
+            <ModernDropdown
+              label="Family Status"
+              value={familyStatus}
+              items={familyStatusItems}
+              onSelect={setFamilyStatus}
+              placeholder="Family Status"
+            />
 
-          <Text
-            style={{
-              color: "#192126",
-              marginTop: "2%",
-              fontSize: 18,
-            }}
-          >
-            Date of Birth :
-          </Text>
-          <View
-            style={{
-              flexDirection: "row",
-              margin: "2%",
-              justifyContent: "center",
-              alignItems: "center",
-            }}
-          >
-            {selectedDateText !== "" && (
-              <Text
-                style={{
-                  justifyContent: "center",
-                  alignItems: "center",
-                  color: "#192126",
-                  marginEnd: "2%",
-                  marginTop: "0%",
-                  fontSize: 18,
-                  borderRadius: 10,
-                  borderColor: "#192126",
-                  borderWidth: 0.5,
-                  padding: "3%",
-                }}
-              >
-                {selectedDateText}
-              </Text>
-            )}
-            {showInitialImage && (
+            {/* Religion Dropdown */}
+            <ModernDropdown
+              label="Practicing Religion"
+              value={religion}
+              items={religionItems}
+              onSelect={setReligion}
+              placeholder="Select your Practicing Religion"
+            />
+
+            {/* Mobile */}
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              maxLength={10}
+              value={mobile}
+              placeholder="Mobile Number"
+              placeholderTextColor="#777"
+              onChangeText={setMobile}
+            />
+
+            {/* Email */}
+            <TextInput
+              style={styles.input}
+              value={email}
+              placeholder="Email Address"
+              placeholderTextColor="#777"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              onChangeText={setEmail}
+            />
+
+            {/* Date of Birth */}
+            <View style={styles.datePickerSection}>
+              <Text style={styles.dateLabel}>Date of Birth</Text>
               <TouchableOpacity
-                style={{ alignItems: "center" }}
-                onPress={showDatepicker}
+                style={styles.dateInputContainer}
+                onPress={() => setShowDatePicker(true)}
               >
+                <Text style={[
+                  styles.selectedDateText,
+                  selectedDateText === "Date of Birth" && styles.placeholderText
+                ]}>
+                  {selectedDateText}
+                </Text>
                 <Image
-                  source={{
-                    uri: "https://cdn-icons-png.flaticon.com/128/3176/3176395.png",
-                  }}
-                  style={{ width: 32, height: 32 }}
+                  source={{ uri: "https://cdn-icons-png.flaticon.com/128/3176/3176395.png" }}
+                  style={styles.dateIcon}
                 />
               </TouchableOpacity>
+            </View>
+
+            {showDatePicker && (
+              <View>
+                <DateTimePicker
+                  value={date}
+                  mode="date"
+                  display={Platform.OS === "ios" ? "spinner" : "default"}
+                  onChange={onDateChange}
+                />
+                {Platform.OS === "ios" && (
+                  <Pressable style={styles.iosDoneButton} onPress={hideDatePicker}>
+                    <Text style={styles.iosDoneButtonText}>Confirm</Text>
+                  </Pressable>
+                )}
+              </View>
             )}
-          </View>
-          {showDatePicker && (
-            <DateTimePicker
-              testID="dateTimePicker"
-              value={date}
-              mode="date"
-              is24Hour={true}
-              display="default"
-              onChange={onChange}
-            />
-          )}
-          <View
-            style={{
-              alignItems: "center",
-              justifyContent: "center",
-              flexDirection: "column",
-            }}
-          >
-            <View style={styles.fixToText}>
-              <Pressable style={styles.buttonSkip} onPress={occ}>
-                <Text style={styles.text2}>Occupation</Text>
-              </Pressable>
-              <Pressable style={styles.buttonSkip} onPress={stu}>
-                <Text style={styles.text2}> Student </Text>
-              </Pressable>
-              <Pressable style={styles.buttonNone} onPress={none}>
-                <Text style={styles.text2}>None</Text>
-              </Pressable>
-            </View>
-          </View>
 
-          <Modal visible={isDialogVisible} animationType="slide" transparent>
-            <View
-              style={{
-                justifyContent: "center",
-                alignItems: "center",
-                flexDirection: "column",
-                flex: 1,
-              }}
-            >
-              <View
-                style={{
-                  backgroundColor: "#fff",
-                  borderRadius: 35,
-                  height: "40%",
-                  width: "85%",
-                  borderColor: "#000",
-                  borderWidth: 1,
-                  justifyContent: "center",
-                  alignItems: "center",
-                }}
-              >
-                <View style={styles.fixToText}>
-                  <Pressable style={styles.buttonSubmit}>
-                    <Text style={styles.text}>No</Text>
-                  </Pressable>
-                  <Pressable style={styles.buttonSkip}>
-                    <Text style={styles.text2}>Yes</Text>
-                  </Pressable>
-                </View>
-                <TouchableOpacity
-                  onPress={hideDialog}
-                  style={{ marginTop: "10%" }}
-                >
-                  <Text>Close</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </Modal>
-
-          <Modal visible={showAttachmentPopup} animationType="slide">
-            <View
-              style={{
-                justifyContent: "center",
-                alignItems: "center",
-                backgroundColor: "#fff",
-                width: "100%",
-                height: "100%",
-              }}
-            >
-              <Picker
-                style={styles.inputpic}
-                selectedValue={selectedValue}
-                onValueChange={(itemValue, itemIndex) =>
-                  setSelectedValue(itemValue)
-                }
-                mode={Platform.OS === "ios" ? "modal" : "dropdown"} // Use 'modal' for iOS, 'dropdown' for Android
-              >
-                {items.map((item, index) => (
-                  <Picker.Item
-                    label={item.label}
-                    value={item.value}
-                    key={index}
-                  />
-                ))}
-              </Picker>
-
-              <View style={styles.fixToText}>
-                <Pressable style={styles.buttonSkip} onPress={done}>
-                  <Text style={styles.text2}>Done</Text>
+            {/* Action Buttons */}
+            <View style={styles.actionButtonsContainer}>
+              <Text style={styles.actionText}>Current Status</Text>
+              <View style={styles.buttonRow}>
+                <Pressable style={styles.actionBtn} onPress={() => validateAndNavigate("Occ")}>
+                  <Text style={styles.actionBtnText}>Working</Text>
+                </Pressable>
+                <Pressable style={styles.actionBtn} onPress={() => validateAndNavigate("StudentPage")}>
+                  <Text style={styles.actionBtnText}>Student</Text>
+                </Pressable>
+                <Pressable style={styles.actionBtn} onPress={none}>
+                  <Text style={styles.actionBtnText}>None</Text>
                 </Pressable>
               </View>
             </View>
-          </Modal>
-
-          <Modal visible={showAttachmentPopup2} animationType="slide">
-            <View
-              style={{
-                justifyContent: "center",
-                alignItems: "center",
-                backgroundColor: "#fff",
-                width: "100%",
-                height: "100%",
-              }}
-            >
-              <Picker
-                selectedValue={religion}
-                style={styles.inputpic}
-                onValueChange={(itemValue, itemIndex) => setReligion(itemValue)}
-                mode={Platform.OS === "ios" ? "modal" : "dropdown"} // Use 'modal' for iOS, 'dropdown' for Android
-              >
-                {dataItem.map((item, index) => (
-                  <Picker.Item
-                    label={item.label}
-                    value={item.value}
-                    key={index}
-                  />
-                ))}
-              </Picker>
-
-              <View style={styles.fixToText}>
-                <Pressable style={styles.buttonSkip} onPress={done2}>
-                  <Text style={styles.text2}>Done</Text>
-                </Pressable>
-              </View>
-            </View>
-          </Modal>
-        </View>
-      )}
-    </TouchableWithoutFeedback>
+          </ScrollView>
+        )}
+      </TouchableWithoutFeedback>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  scrollContent: { padding: 20, alignItems: "center", paddingBottom: 50 },
+  headerText: { fontSize: 26, fontWeight: "bold", color: "#192126", marginBottom: 20 },
+
+  // Dropdown Styles
+  dropdownContainer: { width: "85%", marginVertical: 12 },
+  dropdownLabel: { fontSize: 16, color: "#192126", marginBottom: 6, fontWeight: "600" },
+  dropdownButton: {
+    height: 52,
+    borderWidth: 1.5,
+    borderColor: "#ccc",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     backgroundColor: "#fff",
   },
-  input4: {
-    height: "10%",
-    borderWidth: 0.5,
-    paddingStart: 10,
-    borderRadius: 10,
-    borderColor: "#192126",
-    width: "80%",
-    color: "#192126",
-    marginTop: "5%",
-    fontSize: 18,
+  dropdownText: { fontSize: 16, color: "#192126" },
+  placeholderText: { color: "#999" },
+  dropdownArrow: { width: 20, height: 20, tintColor: "#192126" },
+
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)" },
+  modalContent: {
+    position: "absolute",
+    bottom: 0,
+    width: "100%",
+    backgroundColor: "#fff",
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: "70%",
   },
-  input3: {
-    height: "10%",
-    borderWidth: 0.5,
-    padding: 10,
-    borderRadius: 10,
-    borderColor: "#192126",
-    width: "80%",
-    marginTop: "5%",
-    justifyContent: "center",
-    fontSize: 18,
-  },
-  fixToText: {
+  modalHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginEnd: "32%",
-    marginStart: "32%",
-    marginTop: "2%",
-  },
-  buttonSubmit: {
     alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    borderRadius: 20,
-    elevation: 2,
-    margin: "4%",
-    borderColor: "#fff",
-    borderWidth: 0.5,
-    backgroundColor: "#965A37",
+    padding: 18,
+    borderBottomWidth: 1,
+    borderColor: "#eee",
   },
-  buttonSkip: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    borderRadius: 20,
-    margin: "4%",
-    elevation: 2,
-    borderColor: "#fff",
-    borderWidth: 0.5,
-    backgroundColor: "#f7ba1e",
+  modalTitle: { fontSize: 18, fontWeight: "bold", color: "#192126" },
+  closeButton: { fontSize: 24, color: "#999" },
+  dropdownItem: {
+    padding: 16,
+    borderBottomWidth: 1,
+    borderColor: "#f0f0f0",
   },
-  buttonNone: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    borderRadius: 20,
-    margin: "4%",
-    elevation: 2,
-    borderColor: "#fff",
-    borderWidth: 0.5,
-    backgroundColor: "#f7ba1e",
-  },
-  text: {
-    fontSize: 12,
-    lineHeight: 21,
-    fontWeight: "bold",
-    letterSpacing: 0.25,
-    color: "white",
-  },
-  text2: {
-    fontSize: 7.5,
-    lineHeight: 21,
-    fontWeight: "bold",
-    letterSpacing: 0.25,
-    color: "black",
-  },
-  indicatorWrapper: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  indicator: {
-    // your indicator styles here
-  },
-  inputpic: {
-    borderWidth: 0.5,
-    paddingStart: 10,
-    borderRadius: 10,
-    borderColor: "#192126",
-    width: "80%",
+  selectedItem: { backgroundColor: "#f7ba1e20" },
+  dropdownItemText: { fontSize: 16, color: "#192126" },
+  selectedItemText: { color: "#f7ba1e", fontWeight: "bold" },
+
+  input: {
+    height: 52,
+    borderWidth: 1.5,
+    borderColor: "#ccc",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    width: "85%",
+    marginVertical: 10,
+    backgroundColor: "#fff",
+    fontSize: 16,
     color: "#192126",
-    fontSize: 18,
   },
+
+  datePickerSection: { width: "85%", marginVertical: 12 },
+  dateLabel: { fontSize: 16, color: "#192126", marginBottom: 6, fontWeight: "600" },
+  dateInputContainer: {
+    height: 52,
+    borderWidth: 1.5,
+    borderColor: "#ccc",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#fff",
+  },
+  selectedDateText: { fontSize: 16, color: "#192126" },
+  dateIcon: { width: 24, height: 24, tintColor: "#192126" },
+
+  iosDoneButton: {
+    backgroundColor: "#f7ba1e",
+    paddingHorizontal: 30,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignSelf: "center",
+    marginTop: 10,
+  },
+  iosDoneButtonText: { color: "#192126", fontWeight: "bold", fontSize: 16 },
+
+  actionButtonsContainer: { width: "85%", marginTop: 30 },
+  actionText: { fontSize: 18, fontWeight: "bold", color: "#192126", textAlign: "center", marginBottom: 15 },
+  buttonRow: { flexDirection: "row", justifyContent: "space-between" },
+  actionBtn: {
+    backgroundColor: "#f7ba1e",
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    borderRadius: 25,
+    minWidth: 100,
+    alignItems: "center",
+  },
+  actionBtnText: { color: "#192126", fontWeight: "bold", fontSize: 15 },
+
+  indicatorWrapper: { flex: 1, justifyContent: "center", alignItems: "center" },
 });

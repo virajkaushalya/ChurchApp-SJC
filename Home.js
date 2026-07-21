@@ -21,39 +21,25 @@ import StudentPage from "./Screens/SubScreens/StudentPage";
 import ViewMemDetail from "./Screens/SubScreens/ViewMemDetail";
 
 const Stack = createNativeStackNavigator();
+const check_db = async () => {
+  try {
+    console.log("check_db");
 
-const check_db = () => {
-  let version = 0;
-  console.log("check_db");
-
-  return new Promise((resolve, reject) => {
+    // ✅ init DB
     database.update_database();
-    const db = SQLite.openDatabase("church.db");
-    db.transaction(
-      function (tx) {
-        tx.executeSql(
-          "select Id from TbContent order by Id desc limit 1;",
-          [],
-          function (tx, results) {
-            let row = results.rows.item(0);
-            if (row != null) {
-              version = row.Id;
-            }
-            database.load_api(version);
-            resolve(true);
-          },
-          function (tx, error) {
-            console.log(error.message);
-            reject(error.message);
-          }
-        );
-      },
-      function (error) {
-        console.log(error.message);
-        reject(error.message);
-      }
-    );
-  });
+
+    // ✅ get version from your service (NO direct SQLite here)
+    const version = database.get_version();
+
+    // ✅ call API
+    await database.load_api(version);
+
+    return true;
+
+  } catch (error) {
+    console.log("DB CHECK ERROR:", error);
+    return false;
+  }
 };
 
 class Home extends React.Component {

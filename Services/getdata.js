@@ -1,23 +1,49 @@
 import * as SQLite from 'expo-sqlite';
 
-get_data = (catId) => {
-    const db = SQLite.openDatabase("church.db");
-    let data = "aaa";
+class Database {
+    constructor() {
+        this.db = SQLite.openDatabaseSync("church.db");
+    }
 
-    db.transaction(
-        tx => {
-            tx.executeSql("select DescEn from TbContent where CatId = ?", [catId], (tx, results)=> {
-                if(results.rows.length > 0){
-                    let row = results.rows.item(0);
-                    data = row.DescEn
-                    return data;
-                }
-            });
-        },
-        null,
-        null
-    );
-    return data;
-};
+    // ==========================
+    // ✅ EXECUTE (NON-SELECT)
+    // ==========================
+    execute(sql, params = []) {
+        try {
+            return this.db.execSync(sql, params);
+        } catch (error) {
+            console.log("EXEC ERROR:", error);
+            return null;
+        }
+    }
 
-export default get_data;
+    // ==========================
+    // ✅ GET FIRST ROW
+    // ==========================
+    getFirst(sql, params = []) {
+        try {
+            const row = this.db.getFirstSync(sql, params);
+            return row ?? null;
+        } catch (error) {
+            console.log("GET FIRST ERROR:", error);
+            return null;
+        }
+    }
+
+    // ==========================
+    // ✅ GET ALL ROWS
+    // ==========================
+    getAll(sql, params = []) {
+        try {
+            const rows = this.db.getAllSync(sql, params);
+            return rows ?? [];
+        } catch (error) {
+            console.log("GET ALL ERROR:", error);
+            return [];
+        }
+    }
+}
+
+// ✅ Singleton
+const db = new Database();
+export default db;

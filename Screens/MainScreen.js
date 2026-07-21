@@ -4,40 +4,26 @@ import { View,StyleSheet } from 'react-native';
 import { database } from "../Services/database";
 import * as SQLite from 'expo-sqlite';
 
-const check_db = () => {
-  let version = 0;
-  console.log("check_db");
-  
+const check_db = async () => {
+  try {
+    console.log("check_db");
 
-  return new Promise((resolve, reject) => {
+    // ✅ Initialize DB (create tables, index, etc.)
     database.update_database();
-    const db = SQLite.openDatabase("church.db");
-    db.transaction(
-        function (tx) {
-            tx.executeSql(
-              'select Id from TbContent order by Id desc limit 1;',
-                [],
-                function (tx, results) {
-                    let row = results.rows.item(0);
-                    if(row != null){
-                      version = row.Id;
-                    }
-                    database.load_api(version);
-                    resolve(true);
-                },
-                function (tx, error) {
-                    console.log(error.message);
-                    reject(error.message);
-                }
-            );
-        },
-        function (error) {
-            console.log(error.message);
-            reject(error.message);
-        }
-    );
-  });
-}
+
+    // ✅ Get latest version safely
+    const version = database.get_version();
+
+    // ✅ Sync with API
+    await database.load_api(version);
+
+    return true;
+
+  } catch (error) {
+    console.log("DB CHECK ERROR:", error);
+    return false;
+  }
+};
 
 
 export const MainScreen = ({navigation}) => {

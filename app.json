@@ -2,7 +2,7 @@
   "expo": {
     "name": "StJosephsChurchNugegoda",
     "slug": "StJosephsChurchNugegoda",
-    "version": "1.1.2",
+    "version": "1.1.5",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -17,14 +17,17 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.elogic.stjosepchurchhnugegoda",
-      "buildNumber": "8"
+      "buildNumber": "10",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#965A37"
       },
-      "versionCode": 3,
+      "versionCode": 5,
       "package": "com.elogic.newstjosepchurchhnugegoda"
     },
     "web": {
@@ -49,7 +52,8 @@
             "targetSdkVersion": 35
           }
         }
-      ]
+      ],
+      "expo-sqlite"
     ]
   }
 }

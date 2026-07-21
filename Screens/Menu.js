@@ -5,177 +5,125 @@ import {
   Image,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView
+  SafeAreaView,
 } from "react-native";
 import { database } from "../Services/database";
-import * as SQLite from "expo-sqlite";
 
 
+// ==========================
+// ✅ Reusable Menu Item
+// ==========================
+const MenuItem = ({ title, icon, onPress }) => (
+  <TouchableOpacity style={styles.inner} onPress={onPress}>
+    <Image source={icon} style={styles.icon} />
+    <Text style={styles.title}>{title}</Text>
+  </TouchableOpacity>
+);
+
+
+// ==========================
+// ✅ Main Component
+// ==========================
 const Menu = ({ navigation }) => {
+
   useEffect(() => {
-    check_db();
-  });
+    initDB();
+  }, []);
 
-  const check_db = () => {
-    let version = 0;
-    console.log("check_azd");
+  const initDB = async () => {
+    try {
+      console.log("Init Menu DB");
 
-    return new Promise((resolve, reject) => {
+      // ✅ Initialize DB
       database.update_database();
-      const db = SQLite.openDatabase("church.db");
-      db.transaction(
-        function (tx) {
-          tx.executeSql(
-            "select Id from TbContent order by Id desc limit 1;",
-            [],
-            function (tx, results) {
-              let row = results.rows.item(0);
-              if (row != null) {
-                version = row.Id;
-              }
-              database.load_api(version);
-              resolve(true);
-            },
-            function (tx, error) {
-              console.log(error.message);
-              reject(error.message);
-            }
-          );
-        },
-        function (error) {
-          console.log(error.message);
-          reject(error.message);
-        }
-      );
-    });
+
+      // ✅ Get version safely
+      const version = database.get_version();
+
+      // ✅ Sync API
+      await database.load_api(version);
+
+    } catch (error) {
+      console.log("Database check failed:", error);
+    }
   };
+
+
+  const menuData = [
+    { title: "MASS SCHEDULE", icon: require("../assets/mass.png"), screen: "Mass" },
+    { title: "EVENTS", icon: require("../assets/event.png"), screen: "Events" },
+    {
+      title: "PARISH NEWS AND ANNOUNCEMENTS",
+      icon: require("../assets/news.png"),
+      screen: "News",
+    },
+    { title: "CONTACT DETAILS", icon: require("../assets/contact.png"), screen: "Ann" },
+    { title: "SUNDAY READINGS", icon: require("../assets/readings.png"), screen: "Readings" },
+    { title: "HISTORY", icon: require("../assets/history.png"), screen: "History" },
+    { title: "SECURITY", icon: require("../assets/secure.png"), screen: "Security" },
+    {
+      title: "PARISHIONER REGISTRATION",
+      icon: require("../assets/group.png"),
+      screen: "Parishioners",
+    },
+  ];
+
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.box}>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("Mass")}
-          style={styles.inner}
-        >
-          <Image
-            source={require("../assets/mass.png")}
-            style={{ width: 30, height: 30 }}
+      {menuData.map((item, index) => (
+        <View key={index} style={styles.box}>
+          <MenuItem
+            title={item.title}
+            icon={item.icon}
+            onPress={() => navigation.navigate(item.screen)}
           />
-          <Text style={{ marginTop: 10 }}>MASS SCHEDULE</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.box}>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("Events")}
-          style={styles.inner}
-        >
-          <Image
-            source={require("../assets/event.png")}
-            style={{ width: 30, height: 30 }}
-          />
-          <Text style={{ marginTop: 10 }}>EVENTS</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.box}>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("News")}
-          style={styles.inner}
-        >
-          <Image
-            source={require("../assets/news.png")}
-            style={{ width: 30, height: 30 }}
-          />
-          <Text style={{ marginTop: 10 }}>PARISH NEWS AND ANNOUNCEMENTS</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.box}>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("Ann")}
-          style={styles.inner}
-        >
-          <Image
-            source={require("../assets/contact.png")}
-            style={{ width: 30, height: 30 }}
-          />
-          <Text style={{ marginTop: 10 }}>CONTACT DETAILS</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.box}>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("Readings")}
-          style={styles.inner}
-        >
-          <Image
-            source={require("../assets/readings.png")}
-            style={{ width: 30, height: 30 }}
-          />
-          <Text style={{ marginTop: 10 }}>SUNDAY READINGS</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.box}>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("History")}
-          style={styles.inner}
-        >
-          <Image
-            source={require("../assets/history.png")}
-            style={{ width: 30, height: 30 }}
-          />
-          <Text style={{ marginTop: 10 }}>HISTORY</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.box}>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("Security")}
-          style={styles.inner}
-        >
-          <Image
-            source={require("../assets/secure.png")}
-            style={{ width: 30, height: 30 }}
-          />
-          <Text style={{ marginTop: 10 }}>SECURITY</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.box}>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("Parishioners")}
-          style={styles.inner}
-        >
-          <Image
-            source={require("../assets/group.png")}
-            style={{ width: 30, height: 30 }}
-          />
-          <Text style={{ marginTop: 10,textAlign:'center'}}>PARISHIONER REGISTRATION</Text>
-        </TouchableOpacity>
-      </View>
-      <View
-        style={{ width: "100%", height: "100%", backgroundColor: "#fff" }}
-      ></View>
+        </View>
+      ))}
     </SafeAreaView>
   );
-}
+};
 
+
+// ==========================
+// ✅ Styles
+// ==========================
 const styles = StyleSheet.create({
   container: {
-    width: "100%",
-    height: "47%",
+    flex: 1,
     flexDirection: "row",
     flexWrap: "wrap",
     backgroundColor: "#fff",
+    padding: 8,
   },
   box: {
     width: "50%",
-    height: "50%",
-    padding: 0.5,
-    backgroundColor: "#fff",
+    height: "25%",
+    padding: 6,
   },
   inner: {
     flex: 1,
     backgroundColor: "#fff",
     alignItems: "center",
-    elevation: 5,
-    margin: "5%",
-    borderRadius: 10,
     justifyContent: "center",
+    elevation: 6,
+    borderRadius: 12,
+    padding: 10,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+  },
+  icon: {
+    width: 24,
+    height: 24,
+    marginBottom: 12,
+  },
+  title: {
+    fontSize: 13,
+    fontWeight: "600",
+    textAlign: "center",
+    color: "#333",
+    lineHeight: 18,
   },
 });
 

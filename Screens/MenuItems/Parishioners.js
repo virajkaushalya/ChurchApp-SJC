@@ -10,1013 +10,863 @@ import {
   Image,
   Pressable,
   Modal,
-  Button,
   Switch,
+  Platform,
+  Alert,
+  ScrollView,
+  KeyboardAvoidingView,
 } from "react-native";
-import { Picker } from "@react-native-picker/picker";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { format } from "date-fns";
 
+// Extracted API URL for easier maintenance
+const API_URL = "http://stjosephnugegoda.com/AdminNew/ava.php";
+
 export default function Parishioners({ navigation }) {
+  // --- STATE VARIABLES ---
   const [firstName, setFirstName] = useState("");
   const [bookno, setBookNo] = useState("");
   const [familyName, setFamilyName] = useState("");
   const [nic, setNic] = useState("");
-  const [selectGender, setSelectGender] = useState("gen");
-  const [selectGendertext, setSelectGendertext] = useState("Select Gender");
+  const [selectGender, setSelectGender] = useState("");
   const [date, setDate] = useState(new Date());
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [selectedDateText, setSelectedDateText] = useState("");
-  const [showInitialImage, setShowInitialImage] = useState(true);
-  const [showAttachmentPopup, setShowAttachmentPopup] = useState(false);
 
+  // ⭐ NEW STATE for "No Marriage Date" option
+  const [isMarriageDateNone, setIsMarriageDateNone] = useState(false);
+
+  // Modals for bookno submission/viewing
   const [modalVisible, setModalVisible] = useState(false);
   const [modalVisible2, setModalVisible2] = useState(false);
-  const [nicNumber, setNicNumber] = useState("");
+  const [nicNumber, setNicNumber] = useState(""); // NIC state for Modals
 
+  // V/X Switches for NIC input
   const [isEnabledV, setIsEnabledV] = useState(false);
   const [isEnabledX, setIsEnabledX] = useState(false);
-
-  const toggleSwitchV = () => setIsEnabledV((previousState) => !previousState);
-  const toggleSwitchX = () => setIsEnabledX((previousState) => !previousState);
-
+  // V/X Switches for Modal inputs
   const [isEnabledVNumber, setIsEnabledVNumber] = useState(false);
   const [isEnabledXNumber, setIsEnabledXNumber] = useState(false);
-  const toggleSwitchVNumber = () =>
-    setIsEnabledVNumber((previousState) => !previousState);
-  const toggleSwitchXNumber = () =>
-    setIsEnabledXNumber((previousState) => !previousState);
+
+  // --- HANDLERS ---
+  const handleToggleSwitchV = () => {
+    // Toggle V, ensure X is off
+    setIsEnabledV((prev) => !prev);
+    setIsEnabledX(false);
+  };
+  const handleToggleSwitchX = () => {
+    // Toggle X, ensure V is off
+    setIsEnabledX((prev) => !prev);
+    setIsEnabledV(false);
+  };
+
+  const handleToggleSwitchVNumber = () => {
+    setIsEnabledVNumber((prev) => !prev);
+    setIsEnabledXNumber(false);
+  };
+  const handleToggleSwitchXNumber = () => {
+    setIsEnabledXNumber((prev) => !prev);
+    setIsEnabledVNumber(false);
+  };
+
+  // ⭐ NEW HANDLER: Toggle for Marriage Date None
+  const handleToggleMarriageDateNone = () => {
+    // If the user toggles "None", we hide the date picker and reset the date state.
+    setIsMarriageDateNone((prev) => !prev);
+    if (!isMarriageDateNone) {
+        setShowDatePicker(false);
+        // Optional: Reset date to current date when toggling to 'None'
+        setDate(new Date()); 
+        setSelectedDateText(format(new Date(), "yyyy-MM-dd"));
+    }
+  };
 
   useEffect(() => {
+    // Set the initial date format display
+    if (selectedDateText === "") {
+      setSelectedDateText(format(date, "yyyy-MM-dd"));
+    }
+    // Clean up all switch states on component load/focus
+    clearSwitches();
+  }, []);
+
+  const clearSwitches = () => {
     setIsEnabledV(false);
     setIsEnabledX(false);
     setIsEnabledVNumber(false);
     setIsEnabledXNumber(false);
-    if (selectGender === "gen") {
-      setSelectGendertext("Select Gender");
-    } else {
-      setSelectGendertext("Select Gender");
-    }
-  }, []);
-
-  const handleBackgroundPress = () => {
-    Keyboard.dismiss();
   };
 
-  const showDatepicker = () => {
-    setShowDatePicker(true);
-    setShowInitialImage(false); // Hide the initial image when date picker is shown
-  };
-
-  const handleViewDetails = async () => {
-    if (bookno === "") {
-      alert("Please Enter Book No");
-    } else {
-      setModalVisible2(true);
-    }
-  };
-
-  const handleAttachmentPress = () => {
-    setShowAttachmentPopup(true);
-  };
-
-  const onChange = (event, selectedDate) => {
-    const currentDate = selectedDate || date;
-    setShowDatePicker(Platform.OS === "ios"); // Hide date picker on iOS
-    setDate(currentDate);
-    setSelectedDateText(format(currentDate, "yyyy-MM-dd")); // Format the date as per your requirements
+  // Function to manually dismiss the date picker (used primarily on iOS)
+  const hideDatePicker = () => {
     setShowDatePicker(false);
-    setShowInitialImage(true);
   };
 
-  const handleEnterPress = async () => {
-    if (nicNumber === "") {
-      alert("Please Enter NIC");
-    } else if (nicNumber.length < 9) {
-      alert("Invalid NIC");
+  // UPDATED: Date change handler
+  const onChangeDate = (event, selectedDate) => {
+    const currentDate = selectedDate || date;
 
+    // 1. Update the date state
+    setDate(currentDate);
+    setSelectedDateText(format(currentDate, "yyyy-MM-dd"));
+
+    // 2. Platform-specific visibility logic
+    if (Platform.OS === "android") {
+      // Android: Picker is a modal pop-up, hide it on 'set' or 'dismiss'
+      setShowDatePicker(false);
+    }
+    // iOS: The picker remains visible until the user presses the new "Confirm Date" button (see render section).
+  };
+
+  // --- REUSABLE NIC SUBMISSION LOGIC (Cleaned up and simplified) ---
+  const handleNicSubmission = async (
+    nicValue,
+    bookNumber,
+    vEnabled,
+    xEnabled,
+    targetScreen,
+    modalToClose
+  ) => {
+    if (!nicValue) return Alert.alert("Error", "Please Enter NIC Number.");
+
+    if (nicValue.length !== 9 && nicValue.length !== 12) {
       setNicNumber("");
-    } else if (nicNumber.length > 9 && nicNumber.length < 12) {
-      alert("Invalid NIC");
+      return Alert.alert(
+        "Error",
+        "Invalid NIC length. Must be 9 or 12 digits."
+      );
+    }
 
-      setNicNumber("");
-    } else {
-      if (nicNumber.length == 9) {
-        if (isEnabledVNumber == false && isEnabledXNumber == false) {
-          alert("Please Select V or X");
-        } else if (isEnabledVNumber == true && isEnabledXNumber == true) {
-          alert("Choose one of the letters V and X");
-        } else {
-          if (isEnabledVNumber == true) {
-            try {
-              const formData = new FormData();
-              formData.append("numberfamily", bookno);
-              formData.append("nic", nicNumber + "V");
+    let fullNic = nicValue;
 
-              const response = await fetch(
-                "http://stjosephnugegoda.com/AdminNew/ava.php",
-                {
-                  method: "POST",
-                  headers: {
-                    Accept: "application/json",
-                    "Content-Type": "multipart/form-data",
-                  },
-                  body: formData,
-                }
-              );
+    // Logic for Old NIC (9 digits)
+    if (nicValue.length === 9) {
+      if (!vEnabled && !xEnabled) {
+        return Alert.alert(
+          "Error",
+          "For 9-digit NIC, please select V or X."
+        );
+      } else if (vEnabled && xEnabled) {
+        return Alert.alert(
+          "Error",
+          "Choose only one of the letters V and X."
+        );
+      }
+      fullNic = nicValue + (vEnabled ? "V" : "X");
+    }
 
-              const data = await response.json();
+    try {
+      const formData = new FormData();
+      formData.append("numberfamily", bookNumber);
+      formData.append("nic", fullNic);
 
-              if (data && data.available !== undefined) {
-                if (data.available) {
-                  navigation.navigate("Parishioners2");
-                  clear();
-                } else {
-                  alert("Family book number is not available");
-                  setNicNumber("");
-                }
-              } else {
-                alert("Invalid response from server");
-                setNicNumber("");
-              }
-            } catch (error) {
-              console.error("Error:", error);
-              alert("An error occurred while processing your request");
-              setNicNumber("");
-            }
-          } else {
-            try {
-              const formData = new FormData();
-              formData.append("numberfamily", bookno);
-              formData.append("nic", nicNumber + "X");
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "multipart/form-data",
+        },
+        body: formData,
+      });
 
-              const response = await fetch(
-                "http://stjosephnugegoda.com/AdminNew/ava.php",
-                {
-                  method: "POST",
-                  headers: {
-                    Accept: "application/json",
-                    "Content-Type": "multipart/form-data",
-                  },
-                  body: formData,
-                }
-              );
+      const data = await response.json();
 
-              const data = await response.json();
-
-              if (data && data.available !== undefined) {
-                if (data.available) {
-                  navigation.navigate("Parishioners2");
-                  clear();
-                } else {
-                  alert("Family book number is not available");
-                  setNicNumber("");
-                }
-              } else {
-                alert("Invalid response from server");
-                setNicNumber("");
-              }
-            } catch (error) {
-              console.error("Error:", error);
-              alert("An error occurred while processing your request");
-              setNicNumber("");
-            }
-          }
-        }
-      } else {
-        try {
-          const formData = new FormData();
-          formData.append("numberfamily", bookno);
-          formData.append("nic", nicNumber);
-
-          const response = await fetch(
-            "http://stjosephnugegoda.com/AdminNew/ava.php",
-            {
-              method: "POST",
-              headers: {
-                Accept: "application/json",
-                "Content-Type": "multipart/form-data",
-              },
-              body: formData,
-            }
+      if (data && data.available !== undefined) {
+        if (data.available) {
+          if (modalToClose) modalToClose(false);
+          navigation.navigate(
+            targetScreen,
+            targetScreen === "ViewMemDetail"
+              ? { bookNumber: bookNumber }
+              : undefined
           );
-
-          const data = await response.json();
-
-          if (data && data.available !== undefined) {
-            if (data.available) {
-              navigation.navigate("Parishioners2");
-              clear();
-            } else {
-              alert("Family book number is not available");
-              setNicNumber("");
-            }
-          } else {
-            alert("Invalid response from server");
-            setNicNumber("");
-          }
-        } catch (error) {
-          console.error("Error:", error);
-          alert("An error occurred while processing your request");
+          clear();
+        } else {
+          Alert.alert(
+            "Error",
+            "Family book number is not available or NIC is incorrect."
+          );
           setNicNumber("");
         }
-      }
-    }
-    setModalVisible(false);
-  };
-
-  const handleViewD = async () => {
-    if (nicNumber === "") {
-      alert("Please Enter NIC");
-    } else if (nicNumber.length < 9) {
-      alert("Invalid NIC");
-      setNicNumber("");
-    } else if (nicNumber.length > 9 && nicNumber.length < 12) {
-      alert("Invalid NIC");
-      setNicNumber("");
-    } else {
-      if (nicNumber.length == 9) {
-        if (isEnabledVNumber == false && isEnabledXNumber == false) {
-          alert("Please Select V or X");
-        } else if (isEnabledVNumber == true && isEnabledXNumber == true) {
-          alert("Choose one of the letters V and X");
-        } else {
-          if (isEnabledVNumber == true) {
-            try {
-              const formData = new FormData();
-              formData.append("numberfamily", bookno);
-              formData.append("nic", nicNumber + "V");
-
-              const response = await fetch(
-                "http://stjosephnugegoda.com/AdminNew/ava.php",
-                {
-                  method: "POST",
-                  headers: {
-                    Accept: "application/json",
-                    "Content-Type": "multipart/form-data",
-                  },
-                  body: formData,
-                }
-              );
-
-              const data = await response.json();
-
-              if (data && data.available !== undefined) {
-                if (data.available) {
-                  navigation.navigate("ViewMemDetail", { bookNumber: bookno });
-                  clear();
-                } else {
-                  alert("Family book number is not available");
-                  setNicNumber("");
-                }
-              } else {
-                alert("Invalid response from server");
-                setNicNumber("");
-              }
-            } catch (error) {
-              console.error("Error:", error);
-              alert("An error occurred while processing your request");
-              setNicNumber("");
-            }
-          } else {
-            try {
-              const formData = new FormData();
-              formData.append("numberfamily", bookno);
-              formData.append("nic", nicNumber + "X");
-
-              const response = await fetch(
-                "http://stjosephnugegoda.com/AdminNew/ava.php",
-                {
-                  method: "POST",
-                  headers: {
-                    Accept: "application/json",
-                    "Content-Type": "multipart/form-data",
-                  },
-                  body: formData,
-                }
-              );
-
-              const data = await response.json();
-
-              if (data && data.available !== undefined) {
-                if (data.available) {
-                  navigation.navigate("ViewMemDetail", { bookNumber: bookno });
-                  clear();
-                } else {
-                  alert("Family book number is not available");
-                  setNicNumber("");
-                }
-              } else {
-                alert("Invalid response from server");
-                setNicNumber("");
-              }
-            } catch (error) {
-              console.error("Error:", error);
-              alert("An error occurred while processing your request");
-              setNicNumber("");
-            }
-          }
-        }
       } else {
-        try {
-          const formData = new FormData();
-          formData.append("numberfamily", bookno);
-          formData.append("nic", nicNumber);
-
-          const response = await fetch(
-            "http://stjosephnugegoda.com/AdminNew/ava.php",
-            {
-              method: "POST",
-              headers: {
-                Accept: "application/json",
-                "Content-Type": "multipart/form-data",
-              },
-              body: formData,
-            }
-          );
-
-          const data = await response.json();
-
-          if (data && data.available !== undefined) {
-            if (data.available) {
-              navigation.navigate("ViewMemDetail", { bookNumber: bookno });
-              clear();
-            } else {
-              alert("Family book number is not available");
-              setNicNumber("");
-            }
-          } else {
-            alert("Invalid response from server");
-            setNicNumber("");
-          }
-        } catch (error) {
-          console.error("Error:", error);
-          alert("An error occurred while processing your request");
-          setNicNumber("");
-        }
+        Alert.alert("Error", "Invalid response from server.");
+        setNicNumber("");
       }
+    } catch (error) {
+      console.error("Submission Error:", error);
+      Alert.alert("Error", "An error occurred while processing your request.");
+      setNicNumber("");
     }
-    setModalVisible2(false);
   };
 
-  const done = async () => {
-    setShowAttachmentPopup(false);
-    if (selectGender === "gen") {
-      alert("Please Select Gender");
-      setSelectGendertext("Select Gender");
-    } else if (selectGender === "male") {
-      setSelectGendertext("Male");
-    } else {
-      setSelectGendertext("Female");
+  // --- HANDLERS FOR BUTTON PRESSES ---
+  const handleViewDetails = () => {
+    if (!bookno) {
+      Alert.alert("Error", "Please Enter Book No to view details.");
+      return;
     }
+    setNicNumber(""); // Clear modal NIC input on open
+    clearSwitches(); // Clear modal switches on open
+    setModalVisible2(true);
   };
+
+  const handleEnterPress = () => {
+    handleNicSubmission(
+      nicNumber,
+      bookno,
+      isEnabledVNumber,
+      isEnabledXNumber,
+      "Parishioners2",
+      setModalVisible
+    );
+  };
+
+  const handleViewD = () => {
+    handleNicSubmission(
+      nicNumber,
+      bookno,
+      isEnabledVNumber,
+      isEnabledXNumber,
+      "ViewMemDetail",
+      setModalVisible2
+    );
+  };
+
   const next = async () => {
-    if (firstName === "") {
-      alert("Please Enter Firstname");
-    } else if (familyName === "") {
-      alert("Please Enter FamilyName");
-    } else if (nic === "") {
-      alert("Please Enter NIC");
-    } else if (nic.length < 9) {
-      alert("Invalid NIC");
-    } else if (nic.length > 9 && nic.length < 12) {
-      alert("Invalid NIC");
-    } else if (selectGender === "gen") {
-      alert("Please Select Gender");
+    // 1. Validation checks
+    if (!firstName) return Alert.alert("Error", "Please Enter Firstname");
+    if (!familyName) return Alert.alert("Error", "Please Enter Family Name");
+
+    if (!nic) return Alert.alert("Error", "Please Enter NIC");
+    if (nic.length !== 9 && nic.length !== 12)
+      return Alert.alert("Error", "Invalid NIC length");
+
+    if (!selectGender) return Alert.alert("Error", "Please Select Gender");
+
+    let finalNic = nic;
+
+    // Logic for Old NIC (9 digits)
+    if (nic.length === 9) {
+      if (!isEnabledV && !isEnabledX)
+        return Alert.alert(
+          "Error",
+          "For 9-digit NIC, please select V or X."
+        );
+      if (isEnabledV && isEnabledX)
+        return Alert.alert(
+          "Error",
+          "Choose only one of the letters V and X."
+        );
+      finalNic = nic + (isEnabledV ? "V" : "X");
+    }
+
+    // ⭐ NEW LOGIC: Determine DOM value
+    const finalDom = isMarriageDateNone ? "" : selectedDateText;
+
+    // 2. Data Preparation and Storage
+    let user_details = {
+      firstName: firstName,
+      familyName: familyName,
+      nic: finalNic,
+      DOM: finalDom, // Date of Marriage - uses blank string if 'None' is selected
+      selectGender: selectGender,
+      enterbookno: bookno,
+    };
+    await AsyncStorage.setItem("details", JSON.stringify(user_details));
+
+    const fbookno = JSON.parse(
+      (await AsyncStorage.getItem("familybookno")) || "null"
+    );
+    const status = JSON.parse(
+      (await AsyncStorage.getItem("updatestatus")) || "null"
+    );
+
+    // 3. Navigation Logic
+    if (bookno) {
+      setNicNumber(""); // Clear modal NIC input on open
+      clearSwitches(); // Clear modal switches on open
+      setModalVisible(true);
+    } else if (status === "1" && fbookno) {
+      // Registered before and have book number saved, go to Parishioners2 (Add Member)
+      navigation.navigate("Parishioners2");
+      clear();
     } else {
-      const a = await AsyncStorage.getItem("familybookno");
-      const fbookno = JSON.parse(a);
-
-      if (nic.length == 9) {
-        if (isEnabledV == false && isEnabledX == false) {
-          alert("Please Select V or X");
-        } else if (isEnabledV == true && isEnabledX == true) {
-          alert("Choose one of the letters V and X");
-        } else {
-          if (isEnabledV == true) {
-            let user_details = {
-              firstName: firstName,
-              familyName: familyName,
-              nic: nic + "V",
-              DOM: selectedDateText,
-              selectGender: selectGender,
-              enterbookno: bookno,
-            };
-            AsyncStorage.setItem("details", JSON.stringify(user_details));
-
-            const savedUser = await AsyncStorage.getItem("updatestatus");
-            const status = JSON.parse(savedUser);
-
-            if (status === "1") {
-              if (bookno === "") {
-                if (fbookno === null || fbookno === "") {
-                  navigation.navigate("Parishioners3");
-                  clear();
-                } else {
-                  navigation.navigate("Parishioners2");
-                  clear();
-                }
-              } else {
-                if (bookno === "") {
-                  if (fbookno === null || fbookno === "") {
-                    navigation.navigate("Parishioners3");
-                    clear();
-                  } else {
-                    navigation.navigate("Parishioners2");
-                    clear();
-                  }
-                } else {
-                  setModalVisible(true);
-                }
-              }
-            } else {
-              if (bookno === "") {
-                navigation.navigate("Parishioners3");
-                clear();
-              } else {
-                setModalVisible(true);
-              }
-            }
-          } else {
-            let user_details = {
-              firstName: firstName,
-              familyName: familyName,
-              nic: nic + "X",
-              DOM: selectedDateText,
-              selectGender: selectGender,
-              enterbookno: bookno,
-            };
-            AsyncStorage.setItem("details", JSON.stringify(user_details));
-
-            const savedUser = await AsyncStorage.getItem("updatestatus");
-            const status = JSON.parse(savedUser);
-
-            if (status === "1") {
-              if (bookno === "") {
-                if (fbookno === null || fbookno === "") {
-                  navigation.navigate("Parishioners3");
-                  clear();
-                } else {
-                  navigation.navigate("Parishioners2");
-                  clear();
-                }
-              } else {
-                if (bookno === "") {
-                  if (fbookno === null || fbookno === "") {
-                    navigation.navigate("Parishioners3");
-                    clear();
-                  } else {
-                    navigation.navigate("Parishioners2");
-                    clear();
-                  }
-                } else {
-                  setModalVisible(true);
-                }
-              }
-            } else {
-              if (bookno === "") {
-                navigation.navigate("Parishioners3");
-                clear();
-              } else {
-                setModalVisible(true);
-              }
-            }
-          }
-        }
-      } else {
-        let user_details = {
-          firstName: firstName,
-          familyName: familyName,
-          nic: nic,
-          DOM: selectedDateText,
-          selectGender: selectGender,
-          enterbookno: bookno,
-        };
-        AsyncStorage.setItem("details", JSON.stringify(user_details));
-
-        const savedUser = await AsyncStorage.getItem("updatestatus");
-        const status = JSON.parse(savedUser);
-
-        if (status === "1") {
-          if (bookno === "") {
-            if (fbookno === null || fbookno === "") {
-              navigation.navigate("Parishioners3");
-              clear();
-            } else {
-              navigation.navigate("Parishioners2");
-              clear();
-            }
-          } else {
-            if (bookno === "") {
-              if (fbookno === null || fbookno === "") {
-                navigation.navigate("Parishioners3");
-                clear();
-              } else {
-                navigation.navigate("Parishioners2");
-                clear();
-              }
-            } else {
-              setModalVisible(true);
-            }
-          }
-        } else {
-          if (bookno === "") {
-            navigation.navigate("Parishioners3");
-            clear();
-          } else {
-            setModalVisible(true);
-          }
-        }
-      }
+      // First time registration, go to Parishioners3 (Registration Details)
+      navigation.navigate("Parishioners3");
+      clear();
     }
   };
 
-  const clear = async () => {
+  const clear = () => {
     setFirstName("");
     setFamilyName("");
     setNic("");
-    setSelectedDateText("");
-    setSelectGender("gen");
-    setSelectGendertext("Select Gender");
-    setSelectedDateText("");
-    setIsEnabledV(false);
-    setIsEnabledX(false);
-    setIsEnabledVNumber(false);
-    setIsEnabledXNumber(false);
+    setSelectedDateText(format(new Date(), "yyyy-MM-dd"));
+    setDate(new Date());
+    setSelectGender(""); // Reset gender
     setBookNo("");
     setNicNumber("");
+    setIsMarriageDateNone(false); // Reset new state
+    clearSwitches();
   };
 
+  // --- RENDER FUNCTION ---
   return (
-    <TouchableWithoutFeedback onPress={handleBackgroundPress}>
-      <View style={{ justifyContent: "center", alignItems: "center" }}>
-        <TextInput
-          style={styles.input}
-          color="#192126"
-          value={bookno}
-          placeholder="Enter Book No"
-          maxLength={7}
-          placeholderTextColor={"#192126"}
-          onChangeText={(bookno) => setBookNo(bookno)}
-        />
-        <TouchableOpacity onPress={handleViewDetails} style={styles.button}>
-          <Text style={styles.buttonText}>View Member Details</Text>
-        </TouchableOpacity>
-
-        <TextInput
-          style={styles.input}
-          color="#192126"
-          value={firstName}
-          placeholder="Enter your Firstname"
-          placeholderTextColor={"#192126"}
-          onChangeText={(firstName) => setFirstName(firstName)}
-        />
-
-        <TextInput
-          style={styles.input}
-          color="#192126"
-          value={familyName}
-          placeholder="Enter your Family Name"
-          placeholderTextColor={"#192126"}
-          onChangeText={(familyName) => setFamilyName(familyName)}
-        />
-
-        <TextInput
-          value={nic}
-          style={styles.input}
-          color="#192126"
-          inputMode="numeric"
-          maxLength={12}
-          placeholder="Enter Your NIC Number"
-          placeholderTextColor={"#192126"}
-          onChangeText={(nic) => setNic(nic)}
-        />
-        <View
-          style={{
-            marginTop: "2%",
-            flexDirection: "row",
-            justifyContent: "center",
-            alignItems: "center",
-          }}
-        >
-          <Switch
-            trackColor={{ false: "#767577", true: "#81b0ff" }}
-            thumbColor={isEnabledV ? "#f5dd4b" : "#f4f3f4"}
-            ios_backgroundColor="#3e3e3e"
-            onValueChange={toggleSwitchV}
-            value={isEnabledV}
-          />
-          <Text
-            style={{
-              fontSize: 15,
-              marginEnd: 10,
-              color: "#000",
-              fontWeight: "bold",
-            }}
-          >
-            V
-          </Text>
-          <Switch
-            trackColor={{ false: "#767577", true: "#81b0ff" }}
-            thumbColor={isEnabledX ? "#f5dd4b" : "#f4f3f4"}
-            ios_backgroundColor="#3e3e3e"
-            onValueChange={toggleSwitchX}
-            value={isEnabledX}
-          />
-          <Text
-            style={{
-              fontSize: 15,
-              color: "#000",
-              marginEnd: 10,
-              fontWeight: "bold",
-            }}
-          >
-            X
-          </Text>
-        </View>
-
-        <Text
-          style={{
-            color: "#192126",
-            marginTop: "2%",
-            fontSize: 18,
-          }}
-        >
-          Date of Marriage :
-        </Text>
-        <View
-          style={{
-            flexDirection: "row",
-            margin: "2%",
-            justifyContent: "center",
-            alignItems: "center",
-          }}
-        >
-          {selectedDateText !== "" && (
-            <Text
-              style={{
-                justifyContent: "center",
-                alignItems: "center",
-                color: "#192126",
-                marginEnd: "2%",
-                marginTop: "0%",
-                fontSize: 18,
-                borderRadius: 10,
-                borderColor: "#192126",
-                borderWidth: 0.5,
-                padding: "3%",
-              }}
-            >
-              {selectedDateText}
-            </Text>
-          )}
-          {showInitialImage && (
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: "#f9f9f9" }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+        <ScrollView contentContainerStyle={styles.scrollContainer}>
+          <View style={styles.formContainer}>
+            {/* Book No and View Details Section */}
+            <TextInput
+              style={styles.input}
+              value={bookno}
+              placeholder="Enter Family Book No (Optional)"
+              maxLength={7}
+              placeholderTextColor={"#888"}
+              onChangeText={setBookNo}
+              keyboardType="numeric"
+            />
             <TouchableOpacity
-              style={{ alignItems: "center" }}
-              onPress={showDatepicker}
+              onPress={handleViewDetails}
+              style={styles.viewDetailsButton}
             >
-              <Image
-                source={{
-                  uri: "https://cdn-icons-png.flaticon.com/128/3176/3176395.png",
-                }}
-                style={{ width: 32, height: 32 }}
-              />
+              <Text style={styles.viewDetailsText}>View Member Details</Text>
             </TouchableOpacity>
-          )}
-        </View>
-        {showDatePicker && (
-          <DateTimePicker
-            testID="dateTimePicker"
-            value={date}
-            mode="date"
-            is24Hour={true}
-            display="default"
-            onChange={onChange}
-          />
-        )}
-        
-        
-        
-        <TouchableOpacity onPress={handleAttachmentPress} style={styles.input3}>
-          <Text
-            style={{
-              justifyContent: "center",
-              alignItems: "center",
-              color: "#192126",
-              fontSize: 18,
-            }}
-          >
-            {selectGendertext}
-          </Text>
-        </TouchableOpacity>
 
-        <View
-          style={{
-            alignItems: "center",
-            justifyContent: "center",
-            flexDirection: "column",
-          }}
-        >
-          <View style={styles.fixToText}>
-            <Pressable style={styles.buttonSkip} onPress={next}>
-              <Text style={styles.text2}>Next</Text>
+            <View style={styles.divider} />
+
+            <Text style={styles.sectionHeader}>Registration Details</Text>
+
+            {/* First Name */}
+            <TextInput
+              style={styles.input}
+              value={firstName}
+              placeholder="Enter First Name"
+              placeholderTextColor={"#888"}
+              onChangeText={setFirstName}
+            />
+
+            {/* Family Name */}
+            <TextInput
+              style={styles.input}
+              value={familyName}
+              placeholder="Enter Family Name"
+              placeholderTextColor={"#888"}
+              onChangeText={setFamilyName}
+            />
+
+            {/* NIC Input */}
+            <TextInput
+              value={nic}
+              style={styles.input}
+              keyboardType="numeric"
+              maxLength={12}
+              placeholder="Enter Your NIC Number (9 or 12 digits)"
+              placeholderTextColor={"#888"}
+              onChangeText={setNic}
+            />
+
+            {/* V/X Switches for NIC (Only visible if NIC is 9 digits) */}
+            {nic.length === 9 && (
+              <View style={styles.nicSwitchContainer}>
+                <Text style={styles.switchLabel}>NIC Suffix:</Text>
+                <View style={styles.switchGroup}>
+                  <Switch
+                    trackColor={{ false: "#ccc", true: "#f7ba1e" }}
+                    thumbColor={isEnabledV ? "#f7ba1e" : "#f4f3f4"}
+                    onValueChange={handleToggleSwitchV}
+                    value={isEnabledV}
+                  />
+                  <Text style={styles.switchText}>V</Text>
+                </View>
+                <View style={styles.switchGroup}>
+                  <Switch
+                    trackColor={{ false: "#ccc", true: "#f7ba1e" }}
+                    thumbColor={isEnabledX ? "#f7ba1e" : "#f4f3f4"}
+                    onValueChange={handleToggleSwitchX}
+                    value={isEnabledX}
+                  />
+                  <Text style={styles.switchText}>X</Text>
+                </View>
+              </View>
+            )}
+
+            {/* Date of Marriage Header and "None" Switch */}
+            <View style={styles.marriageDateHeaderContainer}>
+              <Text style={styles.dateLabel}>Date of Marriage (Optional)</Text>
+              <View style={styles.switchGroup}>
+                <Switch
+                  trackColor={{ false: "#ccc", true: "#f7ba1e" }}
+                  thumbColor={isMarriageDateNone ? "#f7ba1e" : "#f4f3f4"}
+                  onValueChange={handleToggleMarriageDateNone}
+                  value={isMarriageDateNone}
+                />
+                <Text style={styles.switchText}>None</Text>
+              </View>
+            </View>
+            
+            {/* Date Picker Button (Only visible if 'None' is NOT selected) */}
+            {!isMarriageDateNone && (
+              <TouchableOpacity
+                style={styles.dateButton}
+                onPress={() => setShowDatePicker(true)}
+              >
+                <Text style={styles.dateText}>
+                  {selectedDateText || format(new Date(), "yyyy-MM-dd")}
+                </Text>
+                <Image
+                  source={{
+                    uri: "https://cdn-icons-png.flaticon.com/128/3176/3176395.png",
+                  }}
+                  style={styles.calendarIcon}
+                />
+              </TouchableOpacity>
+            )}
+
+            {/* Date Picker (with iOS fix) */}
+            {showDatePicker && !isMarriageDateNone && (
+              <View
+                style={
+                  Platform.OS === "ios" ? styles.iOSDatePickerContainer : null
+                }
+              >
+                <DateTimePicker
+                  testID="dateTimePicker"
+                  value={date}
+                  mode="date"
+                  is24Hour={true}
+                  display={Platform.OS === "ios" ? "spinner" : "default"}
+                  onChange={onChangeDate}
+                />
+
+                {/* iOS Confirmation Button: This is the fix for spinner view not disappearing */}
+                {Platform.OS === "ios" && (
+                  <Pressable style={styles.iosDoneButton} onPress={hideDatePicker}>
+                    <Text style={styles.iosDoneButtonText}>Confirm Date</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+
+            {/* Gender Selection (Simple Button Group) */}
+            <Text style={styles.genderLabel}>Select Gender *</Text>
+            <View style={styles.genderContainer}>
+              <TouchableOpacity
+                style={[
+                  styles.genderOption,
+                  selectGender === "male" && styles.genderSelected,
+                ]}
+                onPress={() => setSelectGender("male")}
+              >
+                <Text
+                  style={[
+                    styles.genderText,
+                    selectGender === "male" && styles.genderTextSelected,
+                  ]}
+                >
+                  Male
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.genderOption,
+                  selectGender === "female" && styles.genderSelected,
+                ]}
+                onPress={() => setSelectGender("female")}
+              >
+                <Text
+                  style={[
+                    styles.genderText,
+                    selectGender === "female" && styles.genderTextSelected,
+                  ]}
+                >
+                  Female
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Next Button */}
+            <Pressable style={styles.nextButton} onPress={next}>
+              <Text style={styles.nextButtonText}>Next</Text>
             </Pressable>
-          </View>
-        </View>
 
-        <Modal visible={showAttachmentPopup} animationType="slide">
-          <View
-            style={{
-              justifyContent: "center",
-              alignItems: "center",
-              backgroundColor: "#fff",
-              width: "100%",
-              height: "100%",
-            }}
-          >
-            <Picker
-              style={styles.inputpic}
-              selectedValue={selectGender}
-              dropdownIconColor="#192126"
-              onValueChange={(itemValue, itemIndex) => {
-                setSelectGender(itemValue);
-              }}
+            {/* Modals are kept functionally the same */}
+
+            {/* Modal 1 (Save/Enter) */}
+            <Modal
+              animationType="slide"
+              transparent={true}
+              visible={modalVisible}
+              onRequestClose={() => setModalVisible(false)}
             >
-              <Picker.Item label="Select Gender" value="gen" />
-              <Picker.Item label="Male" value="male" />
-              <Picker.Item label="Female" value="female" />
-            </Picker>
+              <View style={styles.centeredView}>
+                <View style={styles.modalView}>
+                  <Text style={styles.modalTitle}>Enter NIC to Continue</Text>
+                  <TextInput
+                    value={nicNumber}
+                    style={styles.modalInput}
+                    keyboardType="numeric"
+                    maxLength={12}
+                    placeholder="Enter Your NIC Number"
+                    placeholderTextColor={"#888"}
+                    onChangeText={setNicNumber}
+                  />
+                  {nicNumber.length === 9 && (
+                    <View style={styles.nicSwitchContainer}>
+                      <Text style={styles.switchLabel}>NIC Suffix:</Text>
+                      <View style={styles.switchGroup}>
+                        <Switch
+                          trackColor={{ false: "#ccc", true: "#f7ba1e" }}
+                          thumbColor={
+                            isEnabledVNumber ? "#f7ba1e" : "#f4f3f4"
+                          }
+                          onValueChange={handleToggleSwitchVNumber}
+                          value={isEnabledVNumber}
+                        />
+                        <Text style={styles.switchText}>V</Text>
+                      </View>
+                      <View style={styles.switchGroup}>
+                        <Switch
+                          trackColor={{ false: "#ccc", true: "#f7ba1e" }}
+                          thumbColor={
+                            isEnabledXNumber ? "#f7ba1e" : "#f4f3f4"
+                          }
+                          onValueChange={handleToggleSwitchXNumber}
+                          value={isEnabledXNumber}
+                        />
+                        <Text style={styles.switchText}>X</Text>
+                      </View>
+                    </View>
+                  )}
+                  <TouchableOpacity
+                    style={styles.modalActionButton}
+                    onPress={handleEnterPress}
+                  >
+                    <Text style={styles.modalActionText}>Enter</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setModalVisible(false)}
+                    style={{ marginTop: 10 }}
+                  >
+                    <Text style={{ color: "#965A37" }}>Cancel</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </Modal>
 
-            <View style={styles.fixToText}>
-              <Pressable style={styles.buttonSkip} onPress={done}>
-                <Text style={styles.text2}>Done</Text>
-              </Pressable>
-            </View>
+            {/* Modal 2 (View Details) */}
+            <Modal
+              animationType="slide"
+              transparent={true}
+              visible={modalVisible2}
+              onRequestClose={() => setModalVisible2(false)}
+            >
+              <View style={styles.centeredView}>
+                <View style={styles.modalView}>
+                  <Text style={styles.modalTitle}>
+                    Enter NIC to View Details
+                  </Text>
+                  <TextInput
+                    value={nicNumber}
+                    style={styles.modalInput}
+                    keyboardType="numeric"
+                    maxLength={12}
+                    placeholder="Enter Your NIC Number"
+                    placeholderTextColor={"#888"}
+                    onChangeText={setNicNumber}
+                  />
+                  {nicNumber.length === 9 && (
+                    <View style={styles.nicSwitchContainer}>
+                      <Text style={styles.switchLabel}>NIC Suffix:</Text>
+                      <View style={styles.switchGroup}>
+                        <Switch
+                          trackColor={{ false: "#ccc", true: "#f7ba1e" }}
+                          thumbColor={
+                            isEnabledVNumber ? "#f7ba1e" : "#f4f3f4"
+                          }
+                          onValueChange={handleToggleSwitchVNumber}
+                          value={isEnabledVNumber}
+                        />
+                        <Text style={styles.switchText}>V</Text>
+                      </View>
+                      <View style={styles.switchGroup}>
+                        <Switch
+                          trackColor={{ false: "#ccc", true: "#f7ba1e" }}
+                          thumbColor={
+                            isEnabledXNumber ? "#f7ba1e" : "#f4f3f4"
+                          }
+                          onValueChange={handleToggleSwitchXNumber}
+                          value={isEnabledXNumber}
+                        />
+                        <Text style={styles.switchText}>X</Text>
+                      </View>
+                    </View>
+                  )}
+                  <TouchableOpacity
+                    style={styles.modalActionButton}
+                    onPress={handleViewD}
+                  >
+                    <Text style={styles.modalActionText}>View Details</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setModalVisible2(false)}
+                    style={{ marginTop: 10 }}
+                  >
+                    <Text style={{ color: "#965A37" }}>Cancel</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </Modal>
           </View>
-        </Modal>
-
-        <View style={styles.container2}>
-          <Modal
-            animationType="slide"
-            transparent={true}
-            visible={modalVisible}
-            onRequestClose={() => setModalVisible(false)}
-          >
-            <View style={styles.centeredView}>
-              <View style={styles.modalView}>
-                <Text>Please enter your NIC number:</Text>
-                <TextInput
-                  value={nicNumber}
-                  style={styles.inputmodal}
-                  color="#192126"
-                  inputMode="numeric"
-                  maxLength={12}
-                  placeholder="Enter Your NIC Number"
-                  placeholderTextColor={"#192126"}
-                  onChangeText={(nicNumber) => setNicNumber(nicNumber)}
-                />
-                <View
-                  style={{
-                    marginTop: "2%",
-                    flexDirection: "row",
-                    justifyContent: "center",
-                    alignItems: "center",
-                  }}
-                >
-                  <Switch
-                    trackColor={{ false: "#767577", true: "#81b0ff" }}
-                    thumbColor={isEnabledVNumber ? "#f5dd4b" : "#f4f3f4"}
-                    ios_backgroundColor="#3e3e3e"
-                    onValueChange={toggleSwitchVNumber}
-                    value={isEnabledVNumber}
-                  />
-                  <Text
-                    style={{
-                      fontSize: 15,
-                      marginEnd: 10,
-                      color: "#000",
-                      fontWeight: "bold",
-                    }}
-                  >
-                    V
-                  </Text>
-                  <Switch
-                    trackColor={{ false: "#767577", true: "#81b0ff" }}
-                    thumbColor={isEnabledXNumber ? "#f5dd4b" : "#f4f3f4"}
-                    ios_backgroundColor="#3e3e3e"
-                    onValueChange={toggleSwitchXNumber}
-                    value={isEnabledXNumber}
-                  />
-                  <Text
-                    style={{
-                      fontSize: 15,
-                      color: "#000",
-                      marginEnd: 10,
-                      fontWeight: "bold",
-                    }}
-                  >
-                    X
-                  </Text>
-                </View>
-                <Button title="Enter" onPress={handleEnterPress} />
-              </View>
-            </View>
-          </Modal>
-        </View>
-        <View style={styles.container2}>
-          <Modal
-            animationType="slide"
-            transparent={true}
-            visible={modalVisible2}
-            onRequestClose={() => setModalVisible2(false)}
-          >
-            <View style={styles.centeredView}>
-              <View style={styles.modalView}>
-                <Text>Please enter your NIC number:</Text>
-                <TextInput
-                  value={nicNumber}
-                  style={styles.inputmodal}
-                  color="#192126"
-                  inputMode="numeric"
-                  maxLength={12}
-                  placeholder="Enter Your NIC Number"
-                  placeholderTextColor={"#192126"}
-                  onChangeText={(nicNumber) => setNicNumber(nicNumber)}
-                />
-                <View
-                  style={{
-                    marginTop: "2%",
-                    flexDirection: "row",
-                    justifyContent: "center",
-                    alignItems: "center",
-                  }}
-                >
-                  <Switch
-                    trackColor={{ false: "#767577", true: "#81b0ff" }}
-                    thumbColor={isEnabledVNumber ? "#f5dd4b" : "#f4f3f4"}
-                    ios_backgroundColor="#3e3e3e"
-                    onValueChange={toggleSwitchVNumber}
-                    value={isEnabledVNumber}
-                  />
-                  <Text
-                    style={{
-                      fontSize: 15,
-                      marginEnd: 10,
-                      color: "#000",
-                      fontWeight: "bold",
-                    }}
-                  >
-                    V
-                  </Text>
-                  <Switch
-                    trackColor={{ false: "#767577", true: "#81b0ff" }}
-                    thumbColor={isEnabledXNumber ? "#f5dd4b" : "#f4f3f4"}
-                    ios_backgroundColor="#3e3e3e"
-                    onValueChange={toggleSwitchXNumber}
-                    value={isEnabledXNumber}
-                  />
-                  <Text
-                    style={{
-                      fontSize: 15,
-                      color: "#000",
-                      marginEnd: 10,
-                      fontWeight: "bold",
-                    }}
-                  >
-                    X
-                  </Text>
-                </View>
-                <Button title="Enter" onPress={handleViewD} />
-              </View>
-            </View>
-          </Modal>
-        </View>
-      </View>
-    </TouchableWithoutFeedback>
+        </ScrollView>
+      </TouchableWithoutFeedback>
+    </KeyboardAvoidingView>
   );
 }
 
+// --- STYLESHEET (Refactored for clarity and consistency) ---
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#fff",
+  scrollContainer: {
+    flexGrow: 1,
+    backgroundColor: "#f9f9f9", // Light background for modern feel
+    paddingVertical: 20,
+  },
+  formContainer: {
+    width: "100%",
+    alignItems: "center",
+    paddingHorizontal: 20,
+  },
+  sectionHeader: {
+    fontSize: 20,
+    fontWeight: "bold",
+    color: "#192126",
+    alignSelf: "flex-start",
+    marginBottom: 10,
+    marginTop: 15,
   },
   input: {
-    height: "8%",
-    borderWidth: 0.5,
-    paddingStart: 10,
-    borderRadius: 10,
-    borderColor: "#192126",
-    width: "80%",
+    width: "100%",
+    height: 50,
+    borderWidth: 1,
+    borderColor: "#ccc",
+    borderRadius: 8,
+    paddingHorizontal: 15,
+    marginVertical: 8,
+    fontSize: 16,
+    backgroundColor: "#fff",
     color: "#192126",
-    marginTop: "2%",
-    fontSize: 18,
+  },
+  divider: {
+    height: 1,
+    width: "100%",
+    backgroundColor: "#eee",
+    marginVertical: 15,
   },
 
-  inputpic: {
-    borderWidth: 0.5,
-    paddingStart: 10,
-    borderRadius: 10,
-    borderColor: "#192126",
-    width: "80%",
-    color: "#192126",
-    fontSize: 18,
-  },
-
-  loginBtn: {
-    width: "50%",
-    height: "25%",
-    marginEnd: "3%",
-    justifyContent: "center",
+  // View Details Button
+  viewDetailsButton: {
+    backgroundColor: "#965A37",
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    marginTop: 5,
+    width: "100%",
     alignItems: "center",
-    backgroundColor: "#f7ba1e",
-    borderRadius: 10,
   },
-  input3: {
-    height: "8%",
-    borderWidth: 0.5,
-    padding: 10,
-    borderRadius: 10,
-    borderColor: "#192126",
-    width: "80%",
-    marginTop: "2%",
-    justifyContent: "center",
+  viewDetailsText: {
+    color: "#FFFFFF",
+    fontWeight: "600",
+    fontSize: 16,
   },
-  fixToText: {
+
+  // NIC Switches Styling
+  nicSwitchContainer: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-start",
+    paddingHorizontal: 5,
+    marginVertical: 5,
+  },
+  switchLabel: {
+    fontSize: 16,
+    color: "#444",
+    marginRight: 15,
+    fontWeight: "600",
+  },
+  switchGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginRight: 20,
+  },
+  switchText: {
+    fontSize: 16,
+    color: "#192126",
+    fontWeight: "bold",
+    marginLeft: 5,
+  },
+
+  // Date Picker Styling
+  // ⭐ NEW STYLE: Container to hold label and 'None' switch
+  marriageDateHeaderContainer: {
+    width: "100%",
     flexDirection: "row",
     justifyContent: "space-between",
-    marginEnd: "32%",
-    marginStart: "32%",
-    marginTop: "2%",
-  },
-  buttonSubmit: {
     alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    borderRadius: 20,
-    elevation: 2,
-    margin: "4%",
-    borderColor: "#fff",
-    borderWidth: 0.5,
-    backgroundColor: "#965A37",
+    marginTop: 10,
+    marginBottom: 5,
   },
-  buttonSkip: {
+  dateLabel: {
+    fontSize: 16,
+    color: "#444",
+  },
+  dateButton: {
+    width: "100%",
+    height: 50,
+    borderWidth: 1,
+    borderColor: "#ccc",
+    borderRadius: 8,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    borderRadius: 20,
-    margin: "4%",
-    elevation: 2,
-    borderColor: "#fff",
-    borderWidth: 0.5,
-    backgroundColor: "#f7ba1e",
+    justifyContent: "space-between",
+    paddingHorizontal: 15,
+    backgroundColor: "#fff",
+    marginVertical: 8,
   },
+  dateText: { fontSize: 16, color: "#192126" },
+  calendarIcon: { width: 24, height: 24 },
 
-  container2: {
+  // NEW STYLES for iOS Fix
+  iOSDatePickerContainer: {
+    backgroundColor: "#f9f9f9",
+    width: "100%",
+    paddingVertical: 10,
+    borderRadius: 10,
+    marginBottom: 10,
+    overflow: "hidden",
+  },
+  iosDoneButton: {
+    backgroundColor: "#f7ba1e",
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignSelf: "center",
+    marginTop: 15,
+    marginBottom: 5,
+    width: "80%",
+    alignItems: "center",
+  },
+  iosDoneButtonText: {
+    color: "#192126",
+    fontWeight: "bold",
+    fontSize: 16,
+  },
+  // End NEW STYLES
+
+  // Gender Selection Styling
+  genderLabel: {
+    alignSelf: "flex-start",
+    fontSize: 16,
+    color: "#444",
+    marginTop: 10,
+    marginBottom: 5,
+  },
+  genderContainer: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    width: "100%",
+    marginVertical: 8,
+    height: 50,
+    borderRadius: 8,
+    overflow: "hidden", // Ensures buttons respect container border
+    borderWidth: 1,
+    borderColor: "#ccc",
+  },
+  genderOption: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+    backgroundColor: "#fff",
   },
+  genderSelected: {
+    backgroundColor: "#f7ba1e",
+  },
+  genderText: {
+    fontSize: 16,
+    color: "#192126",
+    fontWeight: "500",
+  },
+  genderTextSelected: {
+    color: "#192126",
+    fontWeight: "700",
+  },
+
+  // Next Button Styling
+  nextButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 14,
+    borderRadius: 30,
+    width: "90%",
+    marginTop: 30,
+    elevation: 3,
+    backgroundColor: "#f7ba1e",
+    marginBottom: 40, // Add space at the bottom for scrolling
+  },
+  nextButtonText: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#192126",
+  },
+
+  // Modal Styling
   centeredView: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
   },
   modalView: {
     backgroundColor: "white",
-    borderRadius: 10,
-    padding: 20,
+    borderRadius: 15,
+    padding: 25,
     alignItems: "center",
-    elevation: 5,
+    elevation: 10,
+    width: "85%",
   },
-  inputmodal: {
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    marginBottom: 15,
+    color: "#192126",
+  },
+  modalInput: {
     borderWidth: 1,
     borderColor: "#ccc",
-    borderRadius: 5,
+    borderRadius: 8,
     width: "100%",
-    paddingHorizontal: 5,
-    marginTop: 10,
-    marginBottom: 20,
-  },
-
-  inputContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-
-  button: {
-    backgroundColor: "#965A37",
-    paddingVertical: 10,
     paddingHorizontal: 15,
-    borderRadius: 5,
-    marginTop: "1%",
+    height: 45,
+    marginTop: 5,
+    marginBottom: 15,
+    color: "#192126",
+    fontSize: 16,
   },
-  buttonText: {
-    color: "#FFFFFF",
+  modalActionButton: {
+    backgroundColor: "#f7ba1e",
+    paddingVertical: 10,
+    paddingHorizontal: 30,
+    borderRadius: 20,
+    marginTop: 15,
+  },
+  modalActionText: {
     fontWeight: "bold",
+    fontSize: 16,
+    color: "#192126",
   },
 });
+
